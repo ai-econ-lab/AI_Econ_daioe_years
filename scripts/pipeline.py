@@ -51,8 +51,8 @@ def default_config(root: Path | None = None) -> PipelineConfig:
     data_dir = root / "data"
 
     daioe_source = (
-        "https://raw.githubusercontent.com/joseph-data/07_translate_ssyk/main/"
-        "03_translated_files/daioe_ssyk2012_translated.csv"
+        "https://raw.githubusercontent.com/ai-econ-lab/daioe_translations/main/"
+        "03_translated_files/daioe_ssyk2012_translated.parquet"
     )
 
     scb_source = ("https://raw.githubusercontent.com/joseph-data/AI_Econ_daioe_years/daioe_pull/"
@@ -201,7 +201,13 @@ def aggregate_daioe_level(  # noqa: PLR0913
         .agg(
             w.sum().alias("weight_sum"),
             pl.col(list(daioe_cols)).mean().name.suffix("_avg"),
-            ((pl.col(list(daioe_cols)) * w).sum() / w.sum()).name.suffix("_wavg"),
+            # Occupations without a score must not count toward the weights
+            (
+                (pl.col(list(daioe_cols)) * w).sum()
+                / (pl.col(list(daioe_cols)).is_not_null() * w).sum()
+            )
+            .fill_nan(None)
+            .name.suffix("_wavg"),
         )
         .with_columns(pl.lit(level_label).alias("level"))
         .rename({code_col: "ssyk_code"})
@@ -217,14 +223,15 @@ def aggregate_daioe_level(  # noqa: PLR0913
         .rank(method="average", descending=descending)
         .over(group_keys)
     )
-    n_expr = pl.len().over(group_keys)
+    n_expr = pl.col(f"^{prefix}.*_(avg|wavg)$").count().over(group_keys)
 
     # 0..1 inclusive percentiles: (rank-1)/(n-1), then scale
     return out.with_columns(
         (
             pl.when(n_expr > 1)
             .then((rank_expr - 1) / (n_expr - 1))
-            .otherwise(0.0)
+            .when(n_expr == 1)
+            .then(0.0)
             * pct_scale
         ).name.prefix("pctl_"),
     )
@@ -314,7 +321,7 @@ def add_exposure_levels_from_weighted_percentiles(
 def build_pipeline(config: PipelineConfig) -> pl.LazyFrame:
     """Build the full LazyFrame pipeline without executing it."""
     # 1) Load
-    daioe_lf = pl.scan_csv(config.daioe_source)
+    daioe_lf = pl.scan_parquet(config.daioe_source)
     scb_lf = pl.scan_parquet(config.scb_source)
 
     # 2) Optional early military/code-0 removal in both sources
