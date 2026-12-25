@@ -7,6 +7,12 @@
 > been disabled; the repository is archived and kept for history only.
 > The documentation below describes the pipeline as it operated while
 > live.
+>
+> **Do not use the datasets saved in this repository.** Some weighted
+> percentile ranks and exposure levels in them are wrong, because the old
+> code mishandled occupations without an AI score. Use the data in
+> `AI_Econ_daioe_years_v2` instead. The code on `daioe_pull` was corrected
+> on 2026-12-25, but the saved datasets were not regenerated.
 
 ---
 
